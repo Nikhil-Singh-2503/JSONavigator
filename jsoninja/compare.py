@@ -1,5 +1,6 @@
 import json, os
 import warnings
+from collections import Counter
 from .exceptions import JSONFileNotFoundError, JSONParseError
 
 def load_json_file(file_path):
@@ -27,12 +28,23 @@ def _format_path(path, separator):
             formatted += str(p)
     return formatted
 
-def _compare_json(json1, json2, path=None, differences=None, separator='-->'):
+def _fingerprint(value):
+    """Create a comparable fingerprint for list element matching."""
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    if isinstance(value, list):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    return value
+
+
+def _compare_json(json1, json2, path=None, differences=None, separator='-->',
+                  ignore_keys=None, ignore_order=False):
     """Recursive function to compare two JSON objects and collect differences."""
     if path is None:
         path = []
     if differences is None:
         differences = []
+    ignored = set(ignore_keys) if ignore_keys else set()
 
     # Compare types first
     if type(json1) != type(json2):
@@ -46,8 +58,8 @@ def _compare_json(json1, json2, path=None, differences=None, separator='-->'):
 
     # If both are dicts
     if isinstance(json1, dict):
-        keys1 = set(json1.keys())
-        keys2 = set(json2.keys())
+        keys1 = set(json1.keys()) - ignored
+        keys2 = set(json2.keys()) - ignored
 
         for key in keys1 - keys2:
             differences.append({
@@ -64,34 +76,70 @@ def _compare_json(json1, json2, path=None, differences=None, separator='-->'):
                 'new_value': json2[key]
             })
         for key in keys1 & keys2:
-            _compare_json(json1[key], json2[key], path + [key], differences, separator)
+            _compare_json(json1[key], json2[key], path + [key], differences, separator,
+                          ignore_keys=ignore_keys, ignore_order=ignore_order)
 
     # If both are lists
     elif isinstance(json1, list):
-        len1 = len(json1)
-        len2 = len(json2)
-        min_len = min(len1, len2)
-        # Compare overlapping indexes
-        for i in range(min_len):
-            _compare_json(json1[i], json2[i], path + [i], differences, separator)
-        # Additional items removed
-        if len1 > len2:
-            for i in range(len2, len1):
-                differences.append({
-                    'type': 'removed',
-                    'path': _format_path(path + [i], separator),
-                    'old_value': json1[i],
-                    'new_value': None
-                })
-        # Additional items added
-        elif len2 > len1:
-            for i in range(len1, len2):
-                differences.append({
-                    'type': 'added',
-                    'path': _format_path(path + [i], separator),
-                    'old_value': None,
-                    'new_value': json2[i]
-                })
+        if ignore_order:
+            fp1 = [_fingerprint(x) for x in json1]
+            fp2 = [_fingerprint(x) for x in json2]
+            count1 = Counter(fp1)
+            count2 = Counter(fp2)
+
+            used_j2 = [False] * len(json2)
+            matched_j1 = set()
+            matched_j2 = set()
+
+            for i1, fp in enumerate(fp1):
+                for i2 in range(len(fp2)):
+                    if not used_j2[i2] and fp == fp2[i2]:
+                        used_j2[i2] = True
+                        matched_j1.add(i1)
+                        matched_j2.add(i2)
+                        _compare_json(json1[i1], json2[i2], path + [i1], differences, separator,
+                                      ignore_keys=ignore_keys, ignore_order=ignore_order)
+                        break
+
+            for i in range(len(json1)):
+                if i not in matched_j1:
+                    differences.append({
+                        'type': 'removed',
+                        'path': _format_path(path + [i], separator),
+                        'old_value': json1[i],
+                        'new_value': None
+                    })
+            for i in range(len(json2)):
+                if i not in matched_j2:
+                    differences.append({
+                        'type': 'added',
+                        'path': _format_path(path + [i], separator),
+                        'old_value': None,
+                        'new_value': json2[i]
+                    })
+        else:
+            len1 = len(json1)
+            len2 = len(json2)
+            min_len = min(len1, len2)
+            for i in range(min_len):
+                _compare_json(json1[i], json2[i], path + [i], differences, separator,
+                              ignore_keys=ignore_keys, ignore_order=ignore_order)
+            if len1 > len2:
+                for i in range(len2, len1):
+                    differences.append({
+                        'type': 'removed',
+                        'path': _format_path(path + [i], separator),
+                        'old_value': json1[i],
+                        'new_value': None
+                    })
+            elif len2 > len1:
+                for i in range(len1, len2):
+                    differences.append({
+                        'type': 'added',
+                        'path': _format_path(path + [i], separator),
+                        'old_value': None,
+                        'new_value': json2[i]
+                    })
     else:
         # Primitive data types
         if json1 != json2:
@@ -104,7 +152,8 @@ def _compare_json(json1, json2, path=None, differences=None, separator='-->'):
 
     return differences
 
-def compare_json(json1, json2, separator=None, seperator=None):
+def compare_json(json1, json2, separator=None, seperator=None,
+                 ignore_keys=None, ignore_order=False):
     """
     Compare two JSON objects (parsed) and return a list of dict differences.
     Each difference dict contains:
@@ -112,13 +161,18 @@ def compare_json(json1, json2, separator=None, seperator=None):
       - path: string representing the location in the object
       - old_value: value in first JSON or None if added
       - new_value: value in second JSON or None if removed
+
+    Parameters:
+      ignore_keys (list[str], optional): Keys to skip during comparison.
+      ignore_order (bool): When True, treat lists as unordered sets.
     """
     if seperator is not None:
         warnings.warn("The 'seperator' parameter is deprecated, use 'separator' instead.", DeprecationWarning, stacklevel=2)
         separator = seperator
     elif separator is None:
         separator = '-->'
-    return _compare_json(json1, json2, separator=separator)
+    return _compare_json(json1, json2, separator=separator,
+                         ignore_keys=ignore_keys, ignore_order=ignore_order)
 
 
 def format_differences(differences):
@@ -182,8 +236,14 @@ def format_differences(differences):
     return output, summary
 
 
-def compare_files(file1, file2, separator=None, isPath=False, seperator=None):
-    """Load two JSON files, compare them and return a formatted difference string."""
+def compare_files(file1, file2, separator=None, isPath=False, seperator=None,
+                  ignore_keys=None, ignore_order=False):
+    """Load two JSON files, compare them and return a formatted difference string.
+
+    Parameters:
+      ignore_keys (list[str], optional): Keys to skip during comparison.
+      ignore_order (bool): When True, treat lists as unordered sets.
+    """
     if seperator is not None:
         warnings.warn("The 'seperator' parameter is deprecated, use 'separator' instead.", DeprecationWarning, stacklevel=2)
         separator = seperator
@@ -196,6 +256,7 @@ def compare_files(file1, file2, separator=None, isPath=False, seperator=None):
     else:
         json1 = file1
         json2 = file2
-    differences = compare_json(json1, json2, separator=separator)
+    differences = compare_json(json1, json2, separator=separator,
+                               ignore_keys=ignore_keys, ignore_order=ignore_order)
     output, summary =  format_differences(differences)
     return output, summary

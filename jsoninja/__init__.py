@@ -7,7 +7,8 @@ from jsoninja.core import (
     empty_all_the_values,
     set_value_at_path,
     delete_at_path,
-    delete_key
+    delete_key,
+    merge_json
 )
 
 # Import utils functions from the utils module
@@ -29,7 +30,8 @@ from jsoninja.exceptions import (
     IndexOutOfRangeError,
     JSONParseError,
     JSONFileNotFoundError,
-    InvalidDataTypeError
+    InvalidDataTypeError,
+    MergeConflictError
 )
 
 # Define what is exposed when someone uses `from jsoninja import *`
@@ -53,7 +55,9 @@ __all__ = [
     "compare_files",
     "set_value_at_path",
     "delete_at_path",
-    "delete_key"
+    "delete_key",
+    "merge_json",
+    "MergeConflictError"
 ]
 
 import importlib.metadata

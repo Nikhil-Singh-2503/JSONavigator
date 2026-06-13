@@ -1,5 +1,6 @@
+import copy
 import re
-from .exceptions import KeyNotFoundError, IndexOutOfRangeError, InvalidDataTypeError, InvalidPathError
+from .exceptions import KeyNotFoundError, IndexOutOfRangeError, InvalidDataTypeError, InvalidPathError, MergeConflictError
 
 def traverse_json(data, parent_key='', separator='.'):
     """
@@ -281,5 +282,54 @@ def delete_key(data, target_key):
         for item in data:
             if isinstance(item, (dict, list)):
                 delete_key(item, target_key)
-                
+
     return data
+
+
+def merge_json(base, override, on_conflict='overwrite'):
+    """
+    Deep merge two JSON objects. By default, override values win on conflict.
+
+    Parameters:
+      base (dict|list): The base JSON structure.
+      override (dict|list): The JSON structure to merge in.
+      on_conflict (str): Conflict resolution strategy:
+        - 'overwrite' (default): override value wins
+        - 'keep_original': base value is preserved
+        - 'raise_error': raises MergeConflictError
+
+    Returns:
+      dict|list: A new merged JSON structure (base is not mutated).
+
+    Raises:
+      MergeConflictError: If on_conflict='raise_error' and a conflict occurs.
+      ValueError: If on_conflict is not a recognized strategy.
+    """
+    valid_strategies = {'overwrite', 'keep_original', 'raise_error'}
+    if on_conflict not in valid_strategies:
+        raise ValueError(f"Unknown on_conflict strategy: '{on_conflict}'. "
+                         f"Must be one of {valid_strategies}")
+
+    result = copy.deepcopy(base)
+
+    def _merge(a, b, path=''):
+        if isinstance(a, dict) and isinstance(b, dict):
+            for key in b:
+                new_path = f"{path}.{key}" if path else str(key)
+                if key in a:
+                    a[key] = _merge(a[key], b[key], new_path)
+                else:
+                    a[key] = copy.deepcopy(b[key])
+            return a
+
+        if isinstance(a, list) and isinstance(b, list):
+            return a + copy.deepcopy(b)
+
+        if on_conflict == 'overwrite':
+            return copy.deepcopy(b)
+        elif on_conflict == 'keep_original':
+            return a
+        else:
+            raise MergeConflictError(path, a, b)
+
+    return _merge(result, override)
