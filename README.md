@@ -43,7 +43,10 @@ Working with deeply nested JSON in Python is painful. Standard `dict` access bre
 | ✅ **Validate path** | `validate_path` | Assert a path string is well-formed |
 | 💅 **Format path** | `format_path` | Pretty-print a path for human readability |
 | 📊 **Compare JSON** | `compare_files` | Diff two JSON objects or files with a summary |
-| 🚨 **Custom exceptions** | `InvalidPathError`, `ElementNotFoundError` | Semantic error handling |
+| ⏭️ **Ignore keys** | `compare_files(ignore_keys=...)` | Skip specified keys during comparison |
+| 🔀 **Ignore order** | `compare_files(ignore_order=...)` | Treat lists as unordered sets during comparison |
+| 🧬 **Deep merge** | `merge_json` | Recursively merge two JSON objects with conflict strategies |
+| 🚨 **Custom exceptions** | `InvalidPathError`, `ElementNotFoundError`, `MergeConflictError` | Semantic error handling |
 
 ---
 
@@ -79,6 +82,8 @@ from jsoninja import (
     validate_path,
     format_path,
     compare_files,
+    merge_json,
+    MergeConflictError,
 )
 
 data = {

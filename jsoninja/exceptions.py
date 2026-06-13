@@ -22,6 +22,15 @@ class JSONStructureError(NestedJSONUtilsError):
         super().__init__(message)
 
 
+class MergeConflictError(JSONStructureError):
+    """Raised when a merge conflict occurs and on_conflict='raise_error'."""
+    def __init__(self, path, base_value, override_value, message="Merge conflict encountered."):
+        self.path = path
+        self.base_value = base_value
+        self.override_value = override_value
+        super().__init__(f"{message} Path: {path}, base: {base_value!r}, override: {override_value!r}")
+
+
 class KeyNotFoundError(NestedJSONUtilsError):
     """Raised when a dictionary key is not found at a path segment."""
     def __init__(self, key, message="Key restricted or not found in JSON structure."):

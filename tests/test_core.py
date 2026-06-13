@@ -1,6 +1,6 @@
 import pytest
 from jsoninja.core import *
-from jsoninja.exceptions import InvalidDataTypeError, KeyNotFoundError, IndexOutOfRangeError, InvalidPathError
+from jsoninja.exceptions import InvalidDataTypeError, KeyNotFoundError, IndexOutOfRangeError, InvalidPathError, MergeConflictError
 
 def test_traverse_json():
     data = {"a": {"b": [1, 2], "c": 3}}
@@ -359,3 +359,83 @@ def test_delete_key_mixed():
         ]
     }
     assert delete_key(data, "id") == expected
+
+
+# --- Phase 5: merge_json ---
+
+def test_merge_json_simple():
+    """Test basic merge with overwrite strategy."""
+    base = {"a": 1, "b": 2}
+    override = {"b": 3, "c": 4}
+    result = merge_json(base, override)
+    assert result == {"a": 1, "b": 3, "c": 4}
+
+
+def test_merge_json_nested():
+    """Test nested dict merge."""
+    base = {"a": {"b": 1, "c": 2}}
+    override = {"a": {"c": 99, "d": 3}}
+    result = merge_json(base, override)
+    assert result == {"a": {"b": 1, "c": 99, "d": 3}}
+
+
+def test_merge_json_lists():
+    """Test lists are concatenated during merge."""
+    base = {"items": [1, 2]}
+    override = {"items": [3, 4]}
+    result = merge_json(base, override)
+    assert result == {"items": [1, 2, 3, 4]}
+
+
+def test_merge_json_keep_original():
+    """Test keep_original strategy preserves base values."""
+    base = {"a": 1}
+    override = {"a": 99}
+    result = merge_json(base, override, on_conflict='keep_original')
+    assert result == {"a": 1}
+
+
+def test_merge_json_raise_error():
+    """Test raise_error strategy raises MergeConflictError."""
+    base = {"a": 1}
+    override = {"a": 99}
+    with pytest.raises(MergeConflictError):
+        merge_json(base, override, on_conflict='raise_error')
+
+
+def test_merge_json_type_mismatch():
+    """Test type mismatch is handled as conflict."""
+    base = {"a": 1}
+    override = {"a": [1, 2, 3]}
+    result = merge_json(base, override)
+    assert result == {"a": [1, 2, 3]}
+
+
+def test_merge_json_non_destructive():
+    """Test base is not mutated."""
+    base = {"a": 1, "b": {"c": 2}}
+    original = {"a": 1, "b": {"c": 2}}
+    override = {"b": {"c": 99}}
+    merge_json(base, override)
+    assert base == original
+
+
+def test_merge_json_empty():
+    """Test merge with empty dicts."""
+    assert merge_json({}, {"a": 1}) == {"a": 1}
+    assert merge_json({"a": 1}, {}) == {"a": 1}
+    assert merge_json({}, {}) == {}
+
+
+def test_merge_json_deep_nesting():
+    """Test deep nested merge."""
+    base = {"level1": {"level2": {"level3": 1, "keep": 2}}}
+    override = {"level1": {"level2": {"level3": 99, "new": 3}}}
+    result = merge_json(base, override)
+    assert result == {"level1": {"level2": {"level3": 99, "keep": 2, "new": 3}}}
+
+
+def test_merge_json_invalid_strategy():
+    """Test invalid on_conflict raises ValueError."""
+    with pytest.raises(ValueError):
+        merge_json({"a": 1}, {"a": 2}, on_conflict='invalid')
